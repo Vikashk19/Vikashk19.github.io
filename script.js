@@ -343,45 +343,65 @@ document.getElementById("year").textContent = new Date().getFullYear();
   if (!gl) return; // Graceful fallback to clean solid neutral canvas
 
   const vsSource = `
+    precision mediump float;
     attribute vec2 aPos;
     uniform float uTime;
     uniform float uScroll;
     uniform vec2 uPointer;
+    uniform float uPointerActive;
+    uniform vec2 uPulseOrigin;
+    uniform float uPulseAge;
     uniform float uAspect;
     varying float vHeight;
     varying float vEdge;
     varying float vDist;
+    varying float vPulse;
 
     void main() {
       vec2 p = aPos;
 
-      // Subtle layered topographic wave modulated by scroll progress
+      // Flowing topographic contour wave coupled to scroll
       float wave =
-        sin(p.x * 2.8 + uTime * 0.55 + uScroll * 2.2) * 0.10 +
-        cos(p.y * 3.1 - uTime * 0.42 + uScroll * 1.4) * 0.08 +
-        sin((p.x * 1.6 - p.y * 1.9) + uTime * 0.35 - uScroll * 1.1) * 0.06;
+        sin(p.x * 2.9 + uTime * 0.62 + uScroll * 2.2) * 0.11 +
+        cos(p.y * 3.2 - uTime * 0.48 + uScroll * 1.4) * 0.09 +
+        sin((p.x * 1.7 - p.y * 2.0) + uTime * 0.4 - uScroll * 1.1) * 0.07;
 
-      // Smooth pointer ripple elevation
+      // Responsive pointer elevation & ripple
       vec2 diff = p - uPointer;
-      float d = length(vec2(diff.x * uAspect * 0.65, diff.y));
-      float ripple = exp(-d * d * 4.5) * 0.24 * cos(d * 8.0 - uTime * 2.2);
+      float d = length(vec2(diff.x * uAspect * 0.62, diff.y));
+      float pointerStrength = mix(0.65, 1.35, uPointerActive);
+      float ripple = exp(-d * d * 2.8) * 0.28 * pointerStrength * cos(d * 7.5 - uTime * 2.8);
 
-      float h = wave + ripple;
-      vHeight = clamp((h + 0.24) / 0.52, 0.0, 1.0);
+      // Click / tap concentric shockwave ring
+      vec2 pdiff = p - uPulseOrigin;
+      float pd = length(vec2(pdiff.x * uAspect * 0.62, pdiff.y));
+      float ringRadius = uPulseAge * 1.15;
+      float ring = 0.0;
+      if (uPulseAge > 0.0 && uPulseAge < 2.2) {
+        float delta = pd - ringRadius;
+        float band = exp(-(delta * delta) * 18.0);
+        float decay = 1.0 - smoothstep(0.0, 2.2, uPulseAge);
+        ring = band * 0.30 * decay;
+      }
+
+      float h = wave + ripple + ring;
+      vHeight = clamp((h + 0.26) / 0.62, 0.0, 1.0);
       vDist = d;
+      vPulse = clamp(ring * 3.2, 0.0, 1.0);
 
-      // Gentle perspective tilt spanning cleanly across the full hero width
-      float tiltY = p.y * (0.78 - uScroll * 0.14) + h * 1.05 - 0.06 - uScroll * 0.16;
-      float perspective = 1.0 / (1.42 - p.y * 0.45);
-      vec2 screen = vec2(p.x * 1.42 * perspective, tiltY * perspective * 1.18);
+      // Perspective tilt spanning full hero canvas
+      float tiltY = p.y * (0.82 - uScroll * 0.12) + h * 1.08 - 0.04 - uScroll * 0.14;
+      float perspective = 1.0 / (1.38 - p.y * 0.44);
+      vec2 screen = vec2(p.x * 1.48 * perspective, tiltY * perspective * 1.2);
 
-      // Soft horizontal & vertical edge fade
-      float edgeX = 1.0 - smoothstep(0.76, 1.06, abs(aPos.x));
-      float edgeY = 1.0 - smoothstep(0.68, 1.04, abs(aPos.y));
+      // Gentle edge fade so mesh fills the hero cleanly without hard clipping
+      float edgeX = 1.0 - smoothstep(0.84, 1.08, abs(aPos.x));
+      float edgeY = 1.0 - smoothstep(0.76, 1.05, abs(aPos.y));
       vEdge = edgeX * edgeY;
 
+      float hoverBoost = exp(-d * d * 3.2) * (1.8 + uPointerActive * 2.0);
       gl_Position = vec4(screen, 0.0, 1.0);
-      gl_PointSize = (3.0 + vHeight * 3.8) * (1.0 - smoothstep(0.0, 1.25, d) * 0.2);
+      gl_PointSize = 3.8 + vHeight * 4.4 + hoverBoost + vPulse * 3.8;
     }
   `;
 
@@ -390,16 +410,19 @@ document.getElementById("year").textContent = new Date().getFullYear();
     uniform vec3 uAccent;
     uniform vec3 uNeutral;
     uniform float uIsDark;
+    uniform float uPointerActive;
     varying float vHeight;
     varying float vEdge;
     varying float vDist;
+    varying float vPulse;
 
     void main() {
-      float accentMix = smoothstep(0.28, 0.9, vHeight) * 0.9 + exp(-vDist * vDist * 4.5) * 0.6;
+      float cursorGlow = exp(-vDist * vDist * 3.0) * (0.45 + uPointerActive * 0.45);
+      float accentMix = smoothstep(0.22, 0.85, vHeight) * 0.9 + cursorGlow + vPulse;
       vec3 col = mix(uNeutral, uAccent, clamp(accentMix, 0.0, 1.0));
-      float baseAlpha = uIsDark > 0.5 ? 0.34 : 0.24;
-      float alpha = (baseAlpha + vHeight * 0.28) * vEdge;
-      gl_FragColor = vec4(col, alpha);
+      float baseAlpha = uIsDark > 0.5 ? 0.36 : 0.34;
+      float alpha = (baseAlpha + vHeight * 0.30 + cursorGlow * 0.34 + vPulse * 0.42) * vEdge;
+      gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.85));
     }
   `;
 
@@ -408,19 +431,23 @@ document.getElementById("year").textContent = new Date().getFullYear();
     uniform vec3 uAccent;
     uniform vec3 uNeutral;
     uniform float uIsDark;
+    uniform float uPointerActive;
     varying float vHeight;
     varying float vEdge;
     varying float vDist;
+    varying float vPulse;
 
     void main() {
       vec2 c = gl_PointCoord - vec2(0.5);
       float r = length(c);
       if (r > 0.5) discard;
-      float soft = smoothstep(0.5, 0.08, r);
-      float accentMix = smoothstep(0.28, 0.85, vHeight) + exp(-vDist * vDist * 6.0) * 0.6;
+      float soft = smoothstep(0.5, 0.06, r);
+      float cursorGlow = exp(-vDist * vDist * 3.5) * (0.55 + uPointerActive * 0.45);
+      float accentMix = smoothstep(0.2, 0.78, vHeight) + cursorGlow + vPulse;
       vec3 col = mix(uNeutral, uAccent, clamp(accentMix, 0.0, 1.0));
-      float baseAlpha = uIsDark > 0.5 ? 0.68 : 0.58;
-      gl_FragColor = vec4(col, soft * (baseAlpha + vHeight * 0.32) * vEdge);
+      float baseAlpha = uIsDark > 0.5 ? 0.70 : 0.62;
+      float alpha = soft * (baseAlpha + vHeight * 0.34 + cursorGlow * 0.28 + vPulse * 0.3) * vEdge;
+      gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.96));
     }
   `;
 
@@ -428,7 +455,10 @@ document.getElementById("year").textContent = new Date().getFullYear();
     const shader = gl.createShader(type);
     gl.shaderSource(shader, src);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return null;
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      console.error("WebGL shader error:", gl.getShaderInfoLog(shader));
+      return null;
+    }
     return shader;
   }
 
@@ -440,7 +470,10 @@ document.getElementById("year").textContent = new Date().getFullYear();
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      console.error("WebGL link error:", gl.getProgramInfoLog(prog));
+      return null;
+    }
     return prog;
   }
 
@@ -448,9 +481,9 @@ document.getElementById("year").textContent = new Date().getFullYear();
   const pointProg = createProgram(vsSource, fsPointSource);
   if (!lineProg || !pointProg) return;
 
-  // Build vertex grid (52 x 26 nodes)
-  const cols = 52;
-  const rows = 26;
+  // Build smoother vertex grid (58 x 30 nodes)
+  const cols = 58;
+  const rows = 30;
   const verts = [];
   const lineIndices = [];
 
@@ -481,6 +514,9 @@ document.getElementById("year").textContent = new Date().getFullYear();
       uTime: gl.getUniformLocation(prog, "uTime"),
       uScroll: gl.getUniformLocation(prog, "uScroll"),
       uPointer: gl.getUniformLocation(prog, "uPointer"),
+      uPointerActive: gl.getUniformLocation(prog, "uPointerActive"),
+      uPulseOrigin: gl.getUniformLocation(prog, "uPulseOrigin"),
+      uPulseAge: gl.getUniformLocation(prog, "uPulseAge"),
       uAspect: gl.getUniformLocation(prog, "uAspect"),
       uAccent: gl.getUniformLocation(prog, "uAccent"),
       uNeutral: gl.getUniformLocation(prog, "uNeutral"),
@@ -493,10 +529,16 @@ document.getElementById("year").textContent = new Date().getFullYear();
 
   let width = 1;
   let height = 1;
-  let pointerX = 0.25;
+  let pointerX = 0.0;
   let pointerY = 0.05;
-  let targetX = 0.25;
+  let targetX = 0.0;
   let targetY = 0.05;
+  let pointerActive = 0.0;
+  let targetActive = 0.0;
+  let pulseOriginX = 0.0;
+  let pulseOriginY = 0.0;
+  let pulseStartTime = -10.0;
+  let lastTimeSec = 0.0;
   let isVisible = true;
   let rafId = null;
 
@@ -520,22 +562,36 @@ document.getElementById("year").textContent = new Date().getFullYear();
     const rect = hero.getBoundingClientRect();
     targetX = ((e.clientX - rect.left) / rect.width) * 2.0 - 1.0;
     targetY = -(((e.clientY - rect.top) / rect.height) * 2.0 - 1.0);
+    targetActive = 1.0;
   });
 
   hero.addEventListener("pointerleave", () => {
-    targetX = 0.25;
+    targetX = 0.0;
     targetY = 0.05;
+    targetActive = 0.0;
+  });
+
+  // Click / tap anywhere in hero to send a radial data pulse wave
+  hero.addEventListener("pointerdown", (e) => {
+    const rect = hero.getBoundingClientRect();
+    pulseOriginX = ((e.clientX - rect.left) / rect.width) * 2.0 - 1.0;
+    pulseOriginY = -(((e.clientY - rect.top) / rect.height) * 2.0 - 1.0);
+    pulseStartTime = lastTimeSec;
   });
 
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
   function renderFrame(timeSec) {
-    pointerX += (targetX - pointerX) * 0.05;
-    pointerY += (targetY - pointerY) * 0.05;
+    lastTimeSec = timeSec;
+    pointerX += (targetX - pointerX) * 0.08;
+    pointerY += (targetY - pointerY) * 0.08;
+    pointerActive += (targetActive - pointerActive) * 0.07;
+    const pulseAge = timeSec - pulseStartTime;
 
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-    const neutralColor = isDark ? [0.63, 0.65, 0.69] : [0.32, 0.35, 0.38];
+    // Stronger slate-charcoal neutral in light mode so lines are unmistakably visible
+    const neutralColor = isDark ? [0.64, 0.67, 0.72] : [0.18, 0.21, 0.24];
     const aspect = width / height;
     const heroScroll = Math.min(1, Math.max(0, window.scrollY / Math.max(1, height)));
 
@@ -551,6 +607,9 @@ document.getElementById("year").textContent = new Date().getFullYear();
     gl.uniform1f(lineU.uTime, timeSec);
     gl.uniform1f(lineU.uScroll, heroScroll);
     gl.uniform2f(lineU.uPointer, pointerX, pointerY);
+    gl.uniform1f(lineU.uPointerActive, pointerActive);
+    gl.uniform2f(lineU.uPulseOrigin, pulseOriginX, pulseOriginY);
+    gl.uniform1f(lineU.uPulseAge, pulseAge);
     gl.uniform1f(lineU.uAspect, aspect);
     gl.uniform3fv(lineU.uAccent, accentColor);
     gl.uniform3fv(lineU.uNeutral, neutralColor);
@@ -558,13 +617,16 @@ document.getElementById("year").textContent = new Date().getFullYear();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.drawElements(gl.LINES, lineIndices.length, gl.UNSIGNED_SHORT, 0);
 
-    // Pass 2: Subtle glowing data vertices
+    // Pass 2: Crisp glowing data vertices
     gl.useProgram(pointProg);
     gl.enableVertexAttribArray(pointU.aPos);
     gl.vertexAttribPointer(pointU.aPos, 2, gl.FLOAT, false, 0, 0);
     gl.uniform1f(pointU.uTime, timeSec);
     gl.uniform1f(pointU.uScroll, heroScroll);
     gl.uniform2f(pointU.uPointer, pointerX, pointerY);
+    gl.uniform1f(pointU.uPointerActive, pointerActive);
+    gl.uniform2f(pointU.uPulseOrigin, pulseOriginX, pulseOriginY);
+    gl.uniform1f(pointU.uPulseAge, pulseAge);
     gl.uniform1f(pointU.uAspect, aspect);
     gl.uniform3fv(pointU.uAccent, accentColor);
     gl.uniform3fv(pointU.uNeutral, neutralColor);
@@ -814,4 +876,79 @@ document.getElementById("year").textContent = new Date().getFullYear();
     if (txt === "20") animateCount(el, 20, "", false, 750);
     else if (txt === "4") animateCount(el, 4, "", false, 650);
   });
+})();
+
+/* =========================================================
+   Compact Interactive Controls — Pipeline Explorer & Skill Tabs
+   ========================================================= */
+(function initInteractiveWidgets() {
+  // 1. Clickable WhatsApp Automation Pipeline Explorer
+  const PIPELINE_STEPS = {
+    whatsapp:
+      "<strong>Meta Cloud API:</strong> Receives client chats in English, Hindi, or Hinglish with <code>X-Hub-Signature-256</code> checks.",
+    fastapi:
+      "<strong>FastAPI + Gemini API:</strong> Runs multi-turn intake logic and calls <code>submit_lead_summary</code> after client confirmation.",
+    sqlite:
+      "<strong>SQLite (store.py):</strong> Persists 4 relational tables with deduplication and serves <code>GET /leads</code>.",
+    sheets:
+      "<strong>Google Sheets (Apps Script):</strong> Appends 20 standardised fields per lead via <code>doPost</code> webhook with frozen headers."
+  };
+
+  const pipeNodes = document.querySelectorAll(".pipeline-strip .pipe-node[data-step]");
+  const pipeDetail = document.getElementById("pipelineDetail");
+
+  if (pipeNodes.length && pipeDetail) {
+    pipeNodes.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        pipeNodes.forEach((b) => {
+          b.classList.remove("is-selected");
+          b.setAttribute("aria-selected", "false");
+        });
+        btn.classList.add("is-selected");
+        btn.setAttribute("aria-selected", "true");
+        pipeDetail.innerHTML = PIPELINE_STEPS[btn.dataset.step] || "";
+      });
+    });
+  }
+
+  // 2. Interactive Tabbed Skills Switcher
+  const skillTabs = document.querySelectorAll(".skill-tab[data-skill-tab]");
+  const skillPanels = document.querySelectorAll(".skill-panel[data-skill-panel]");
+
+  skillTabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.skillTab;
+      skillTabs.forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      skillPanels.forEach((panel) => {
+        const show = panel.dataset.skillPanel === target;
+        if (show) {
+          panel.removeAttribute("hidden");
+          panel.classList.remove("is-active");
+          void panel.offsetWidth;
+          panel.classList.add("is-active");
+        } else {
+          panel.setAttribute("hidden", "");
+          panel.classList.remove("is-active");
+        }
+      });
+    });
+  });
+
+  // 3. Apply subtle spotlight hover to new .skill-tile cards on non-touch
+  const isTouch = window.matchMedia && window.matchMedia("(hover: none)").matches;
+  const prefersReduced =
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!isTouch && !prefersReduced) {
+    document.querySelectorAll(".skill-tile").forEach((tile) => {
+      tile.addEventListener("pointermove", (e) => {
+        const r = tile.getBoundingClientRect();
+        tile.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
+        tile.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`);
+      });
+    });
+  }
 })();
