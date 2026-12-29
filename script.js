@@ -345,6 +345,7 @@ document.getElementById("year").textContent = new Date().getFullYear();
   const vsSource = `
     attribute vec2 aPos;
     uniform float uTime;
+    uniform float uScroll;
     uniform vec2 uPointer;
     uniform float uAspect;
     varying float vHeight;
@@ -354,11 +355,11 @@ document.getElementById("year").textContent = new Date().getFullYear();
     void main() {
       vec2 p = aPos;
 
-      // Subtle layered topographic wave
+      // Subtle layered topographic wave modulated by scroll progress
       float wave =
-        sin(p.x * 2.8 + uTime * 0.55) * 0.10 +
-        cos(p.y * 3.1 - uTime * 0.42) * 0.08 +
-        sin((p.x * 1.6 - p.y * 1.9) + uTime * 0.35) * 0.06;
+        sin(p.x * 2.8 + uTime * 0.55 + uScroll * 2.2) * 0.10 +
+        cos(p.y * 3.1 - uTime * 0.42 + uScroll * 1.4) * 0.08 +
+        sin((p.x * 1.6 - p.y * 1.9) + uTime * 0.35 - uScroll * 1.1) * 0.06;
 
       // Smooth pointer ripple elevation
       vec2 diff = p - uPointer;
@@ -370,7 +371,7 @@ document.getElementById("year").textContent = new Date().getFullYear();
       vDist = d;
 
       // Gentle perspective tilt spanning cleanly across the full hero width
-      float tiltY = p.y * 0.78 + h * 1.05 - 0.06;
+      float tiltY = p.y * (0.78 - uScroll * 0.14) + h * 1.05 - 0.06 - uScroll * 0.16;
       float perspective = 1.0 / (1.42 - p.y * 0.45);
       vec2 screen = vec2(p.x * 1.42 * perspective, tiltY * perspective * 1.18);
 
@@ -478,6 +479,7 @@ document.getElementById("year").textContent = new Date().getFullYear();
     return {
       aPos: gl.getAttribLocation(prog, "aPos"),
       uTime: gl.getUniformLocation(prog, "uTime"),
+      uScroll: gl.getUniformLocation(prog, "uScroll"),
       uPointer: gl.getUniformLocation(prog, "uPointer"),
       uAspect: gl.getUniformLocation(prog, "uAspect"),
       uAccent: gl.getUniformLocation(prog, "uAccent"),
@@ -535,6 +537,7 @@ document.getElementById("year").textContent = new Date().getFullYear();
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
     const neutralColor = isDark ? [0.63, 0.65, 0.69] : [0.32, 0.35, 0.38];
     const aspect = width / height;
+    const heroScroll = Math.min(1, Math.max(0, window.scrollY / Math.max(1, height)));
 
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -546,6 +549,7 @@ document.getElementById("year").textContent = new Date().getFullYear();
     gl.enableVertexAttribArray(lineU.aPos);
     gl.vertexAttribPointer(lineU.aPos, 2, gl.FLOAT, false, 0, 0);
     gl.uniform1f(lineU.uTime, timeSec);
+    gl.uniform1f(lineU.uScroll, heroScroll);
     gl.uniform2f(lineU.uPointer, pointerX, pointerY);
     gl.uniform1f(lineU.uAspect, aspect);
     gl.uniform3fv(lineU.uAccent, accentColor);
@@ -559,6 +563,7 @@ document.getElementById("year").textContent = new Date().getFullYear();
     gl.enableVertexAttribArray(pointU.aPos);
     gl.vertexAttribPointer(pointU.aPos, 2, gl.FLOAT, false, 0, 0);
     gl.uniform1f(pointU.uTime, timeSec);
+    gl.uniform1f(pointU.uScroll, heroScroll);
     gl.uniform2f(pointU.uPointer, pointerX, pointerY);
     gl.uniform1f(pointU.uAspect, aspect);
     gl.uniform3fv(pointU.uAccent, accentColor);
@@ -609,5 +614,204 @@ document.getElementById("year").textContent = new Date().getFullYear();
     if (!document.hidden && isVisible && !rafId && !prefersReducedMotion) {
       rafId = requestAnimationFrame(tick);
     }
+  });
+})();
+
+/* =========================================================
+   Scroll-Linked Motion — GPU-composited transform & opacity
+   Progress rail, hero parallax, timeline fill, card glide
+   ========================================================= */
+(function initScrollLinkedMotion() {
+  const prefersReduced =
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const navbar = document.getElementById("navbar");
+  const progressBar = document.getElementById("scrollProgress");
+  const hero = document.getElementById("hero");
+  const heroCopy = document.querySelector(".hero-copy");
+  const heroCard = document.querySelector(".hero-card");
+  const heroCanvas = document.getElementById("heroWebGL");
+  const featuredAside = document.querySelector(".featured-aside");
+  const timeline = document.querySelector(".timeline");
+
+  if (prefersReduced) {
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (navbar) navbar.classList.toggle("is-scrolled", window.scrollY > 24);
+      },
+      { passive: true }
+    );
+    return;
+  }
+
+  let ticking = false;
+
+  function update() {
+    ticking = false;
+    const scrollY = window.scrollY || window.pageYOffset;
+    const vh = window.innerHeight || 1;
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - vh);
+    const pageProgress = Math.min(1, Math.max(0, scrollY / maxScroll));
+
+    // 1. Navbar subtle elevation & reading progress bar
+    if (navbar) navbar.classList.toggle("is-scrolled", scrollY > 24);
+    if (progressBar) progressBar.style.transform = `scaleX(${pageProgress.toFixed(4)})`;
+
+    // 2. Hero layered parallax & gentle depth fade (desktop/tablet widths)
+    if (hero) {
+      const heroH = Math.max(1, hero.offsetHeight);
+      if (scrollY <= heroH + 120) {
+        const hp = Math.min(1, Math.max(0, scrollY / heroH));
+        const copyShift = window.innerWidth > 720 ? -scrollY * 0.14 : -scrollY * 0.06;
+        const cardShift = window.innerWidth > 720 ? -scrollY * 0.24 : -scrollY * 0.09;
+        const canvasShift = scrollY * 0.2;
+
+        if (heroCopy && heroCopy.classList.contains("is-visible")) {
+          heroCopy.style.transform = `translate3d(0, ${copyShift.toFixed(1)}px, 0)`;
+          heroCopy.style.opacity = `${Math.max(0.25, 1 - hp * 0.65).toFixed(3)}`;
+        }
+        if (heroCard && heroCard.classList.contains("is-visible")) {
+          heroCard.style.transform = `translate3d(0, ${cardShift.toFixed(1)}px, 0)`;
+        }
+        if (heroCanvas) {
+          heroCanvas.style.transform = `translate3d(0, ${canvasShift.toFixed(1)}px, 0)`;
+        }
+      }
+    }
+
+    // 3. Flagship KPI sidebar gentle opposing glide relative to viewport center
+    if (featuredAside && window.innerWidth > 960) {
+      const rect = featuredAside.getBoundingClientRect();
+      const centerOffset = (rect.top + rect.height / 2 - vh / 2) / vh; // -1..1
+      const glide = Math.max(-18, Math.min(18, centerOffset * 28));
+      featuredAside.style.transform = `translate3d(0, ${glide.toFixed(1)}px, 0)`;
+    } else if (featuredAside) {
+      featuredAside.style.transform = "";
+    }
+
+    // 4. Experience timeline live scroll-linked accent fill
+    if (timeline) {
+      const rect = timeline.getBoundingClientRect();
+      const start = vh * 0.78;
+      const filled = Math.min(1, Math.max(0, (start - rect.top) / Math.max(1, rect.height * 0.9)));
+      timeline.style.setProperty("--tl-progress", filled.toFixed(4));
+    }
+  }
+
+  function onScroll() {
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(update);
+    }
+  }
+
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll, { passive: true });
+  update();
+})();
+
+/* =========================================================
+   Micro-Interactions — Tactile, accessible, zero-dependency
+   ========================================================= */
+(function initMicroInteractions() {
+  const prefersReduced =
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // 1. Theme toggle spin feedback
+  const themeBtn = document.getElementById("themeToggle");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      themeBtn.classList.remove("is-switching");
+      void themeBtn.offsetWidth;
+      themeBtn.classList.add("is-switching");
+      setTimeout(() => themeBtn.classList.remove("is-switching"), 380);
+    });
+  }
+
+  // 2. Copy email button temporary "Copied ✓" state
+  const copyBtn = document.getElementById("copyEmailBtn");
+  if (copyBtn) {
+    let resetTimer;
+    copyBtn.addEventListener("click", () => {
+      copyBtn.textContent = "Copied ✓";
+      copyBtn.classList.add("is-copied");
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        copyBtn.textContent = "Copy";
+        copyBtn.classList.remove("is-copied");
+      }, 1800);
+    });
+  }
+
+  // 3. Active navbar link spy (scrolls highlight smoothly between sections)
+  const navLinks = Array.from(document.querySelectorAll(".nav-links a[href^='#']"));
+  const sections = navLinks
+    .map((a) => document.querySelector(a.getAttribute("href")))
+    .filter(Boolean);
+
+  if ("IntersectionObserver" in window && sections.length) {
+    const spy = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const id = `#${entry.target.id}`;
+            navLinks.forEach((a) => a.classList.toggle("is-active", a.getAttribute("href") === id));
+          }
+        });
+      },
+      { rootMargin: "-35% 0px -55% 0px", threshold: 0 }
+    );
+    sections.forEach((sec) => spy.observe(sec));
+  }
+
+  if (prefersReduced) return;
+
+  // 4. Subtle pointer-tracked card spotlight (--mx / --my)
+  const isTouch = window.matchMedia && window.matchMedia("(hover: none)").matches;
+  if (!isTouch) {
+    document.querySelectorAll(".project-card, .skill-group, .cred-card").forEach((card) => {
+      card.addEventListener("pointermove", (e) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
+        card.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`);
+      });
+    });
+
+    // 5. Gentle magnetic pull on primary CTAs (max ±4px)
+    document.querySelectorAll(".hero-cta .btn-primary, .contact-buttons .btn-primary").forEach((btn) => {
+      btn.addEventListener("pointermove", (e) => {
+        const r = btn.getBoundingClientRect();
+        const x = (e.clientX - (r.left + r.width / 2)) * 0.14;
+        const y = (e.clientY - (r.top + r.height / 2)) * 0.18;
+        btn.style.transform = `translate3d(${Math.max(-5, Math.min(5, x)).toFixed(1)}px, ${Math.max(-4, Math.min(4, y)).toFixed(1)}px, 0)`;
+      });
+      btn.addEventListener("pointerleave", () => {
+        btn.style.transform = "";
+      });
+    });
+  }
+
+  // 6. Crisp count-up on verified numeric hero stats (exact final values preserved)
+  function animateCount(el, target, suffix, formatComma, duration = 900) {
+    const startTime = performance.now();
+    function step(now) {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3); // cubic ease-out
+      const val = Math.round(eased * target);
+      el.textContent = (formatComma ? val.toLocaleString("en-US") : String(val)) + suffix;
+      if (t < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  const leadNum = document.querySelector(".lead-num");
+  if (leadNum) animateCount(leadNum, 24000, "+", true, 1050);
+
+  const metricNums = document.querySelectorAll(".hero-card .metric-num");
+  metricNums.forEach((el) => {
+    const txt = el.textContent.trim();
+    if (txt === "20") animateCount(el, 20, "", false, 750);
+    else if (txt === "4") animateCount(el, 4, "", false, 650);
   });
 })();

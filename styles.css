@@ -153,6 +153,25 @@ button {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.navbar.is-scrolled {
+  box-shadow: var(--shadow-sm);
+  border-bottom-color: var(--border-strong);
+}
+
+.scroll-progress {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
+  pointer-events: none;
 }
 
 .nav-inner {
@@ -199,8 +218,34 @@ button {
   color: var(--text-muted);
 }
 
-.nav-links a:hover {
+.nav-links a {
+  position: relative;
+  padding: 6px 0;
+  transition: color 0.2s ease;
+}
+
+.nav-links a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 999px;
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-links a:hover,
+.nav-links a.is-active {
   color: var(--accent-text);
+}
+
+.nav-links a:hover::after,
+.nav-links a.is-active::after {
+  transform: scaleX(1);
 }
 
 .nav-actions {
@@ -225,6 +270,26 @@ button {
 .icon-btn:hover {
   border-color: var(--accent);
   color: var(--accent-text);
+}
+
+.icon-btn:active {
+  transform: scale(0.93);
+}
+
+#themeToggle svg {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#themeToggle.is-switching svg {
+  transform: rotate(180deg) scale(0.85);
+}
+
+.brand:hover .brand-mark {
+  transform: scale(1.06) rotate(-3deg);
+}
+
+.brand-mark {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .moon-icon { display: none; }
@@ -266,6 +331,16 @@ button {
 
 .btn:hover {
   transform: translateY(-1px);
+}
+
+.btn:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.btn.is-copied {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--on-accent) !important;
 }
 
 .btn-sm {
@@ -794,6 +869,47 @@ button {
   border-radius: 10px;
 }
 
+/* Micro-interaction: Pointer-tracked subtle spotlight border glow */
+.project-card,
+.skill-group,
+.cred-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.project-card::after,
+.skill-group::after,
+.cred-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(26, 115, 96, 0.085),
+    transparent 55%
+  );
+  transition: opacity 0.3s ease;
+}
+
+[data-theme="dark"] .project-card::after,
+[data-theme="dark"] .skill-group::after,
+[data-theme="dark"] .cred-card::after {
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(26, 115, 96, 0.16),
+    transparent 55%
+  );
+}
+
+.project-card:hover::after,
+.skill-group:hover::after,
+.cred-card:hover::after {
+  opacity: 1;
+}
+
 .pipe-node {
   font-family: "JetBrains Mono", monospace;
   font-size: 0.75rem;
@@ -802,7 +918,17 @@ button {
   border-radius: 7px;
   background: var(--bg);
   border: 1px solid var(--border);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
 }
+
+.pipeline-strip:hover .pipe-node {
+  border-color: var(--accent);
+}
+
+.pipeline-strip:hover .pipe-node:nth-child(1) { transition-delay: 0ms; transform: translateY(-2px); }
+.pipeline-strip:hover .pipe-node:nth-child(3) { transition-delay: 55ms; transform: translateY(-2px); }
+.pipeline-strip:hover .pipe-node:nth-child(5) { transition-delay: 110ms; transform: translateY(-2px); }
+.pipeline-strip:hover .pipe-node:nth-child(7) { transition-delay: 165ms; transform: translateY(-2px); }
 
 .pipe-node.highlight {
   background: var(--accent-soft);
@@ -813,6 +939,73 @@ button {
 .pipe-arrow {
   color: var(--accent-text);
   font-weight: 700;
+  transition: transform 0.2s ease;
+}
+
+.pipeline-strip:hover .pipe-arrow {
+  transform: translateX(2px);
+}
+
+.chip {
+  transition: border-color 0.2s ease, color 0.2s ease, transform 0.18s ease;
+}
+
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  transform: translateY(-1px);
+}
+
+.link-arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease;
+}
+
+.link-arrow:hover {
+  transform: translate(2px, -2px);
+}
+
+/* Modal & Toast entrance micro-motion */
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastSlide {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.modal-backdrop:not([hidden]) .modal-panel {
+  animation: modalPop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.toast:not([hidden]) {
+  animation: toastSlide 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Status dot calm pulse */
+@keyframes statusPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(26, 115, 96, 0.18); }
+  50% { box-shadow: 0 0 0 7px rgba(26, 115, 96, 0.04); }
+}
+
+.pulse-dot {
+  animation: statusPulse 2.4s ease-in-out infinite;
 }
 
 .chip-row {
@@ -935,11 +1128,26 @@ button {
 }
 
 .timeline {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 24px;
   border-left: 2px solid var(--border-strong);
   padding-left: 24px;
+}
+
+/* Scroll-linked timeline accent fill */
+.timeline::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  transform: scaleY(var(--tl-progress, 0));
+  transform-origin: top center;
+  will-change: transform;
 }
 
 .timeline-item {
@@ -1385,7 +1593,32 @@ button {
   animation-delay: var(--enter-delay, 0ms);
 }
 
+/* Scroll-linked Motion Hooks */
+.hero-copy,
+.hero-card,
+.hero-webgl,
+.featured-aside {
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .scroll-progress,
+  .timeline::before {
+    display: none;
+  }
+
+  .pulse-dot {
+    animation: none;
+  }
+
+  .hero-copy,
+  .hero-card,
+  .hero-webgl,
+  .featured-aside {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
   .reveal,
   .stagger-item,
   .project-card.is-entering {
